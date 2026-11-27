@@ -34,8 +34,8 @@ El primer PNG es un render fiel de la salida capturada por el proceso, no una ca
 
 Esta subfase tiene su propio informe, separado del de B01-S1:
 
-- Word editable: `informe_local/B01-S2_barnes_hut/B01-S2_arbol_barnes_hut.docx`
-- PDF: `informe_local/B01-S2_barnes_hut/B01-S2_arbol_barnes_hut.pdf`
+- Word editable: `informe_local/B01-S2_informe.docx`
+- PDF: `informe_local/B01-S2_informe.pdf`
 
 El informe explica la representación plana, la construcción y el recorrido, el criterio theta, las decisiones para posiciones coincidentes, los comandos ejecutados, los resultados medidos y las limitaciones. Incluye los dos PNG de `capturas/`. Los informes locales y las capturas están excluidos de Git por diseño.
 

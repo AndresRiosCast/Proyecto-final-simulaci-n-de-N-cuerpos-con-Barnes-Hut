@@ -25,7 +25,7 @@ En `capturas/` están los PNG de la ejecución local:
 
 Los valores mostrados se obtuvieron ejecutando el validador: error de fuerza `0.000e+00` (máximo `1e-14`) y deriva de energía `1.693e-09` (máximo `1e-08`). El primer PNG es un render fiel de la salida capturada por el proceso, no una captura del escritorio.
 
-El informe explicativo editable y su PDF están en `informe_local/B01-S1_oraculo_y_validacion.docx` y `informe_local/B01-S1_oraculo_y_validacion.pdf`. Esos artefactos locales y las capturas están excluidos de Git por diseño.
+El informe explicativo editable y su PDF están en la carpeta local de esta subfase: `informe_local/B01-S1_oraculo_y_validacion.docx` y `informe_local/B01-S1_oraculo_y_validacion.pdf`. Esos artefactos y las capturas están excluidos de Git por diseño.
 
 ## Resultado esperado
 
