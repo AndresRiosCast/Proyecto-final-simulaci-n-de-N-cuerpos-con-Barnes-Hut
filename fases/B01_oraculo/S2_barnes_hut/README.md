@@ -30,6 +30,15 @@ Resultado de esta ejecución: 71 nodos; error relativo `6.295e-16` con `theta=0`
 
 El primer PNG es un render fiel de la salida capturada por el proceso, no una captura del escritorio. Los tiempos varían entre ejecuciones y no deben citarse como resultados de rendimiento.
 
+## Informe detallado de B01-S2
+
+Esta subfase tiene su propio informe, separado del de B01-S1:
+
+- Word editable: `informe_local/B01-S2_barnes_hut/B01-S2_arbol_barnes_hut.docx`
+- PDF: `informe_local/B01-S2_barnes_hut/B01-S2_arbol_barnes_hut.pdf`
+
+El informe explica la representación plana, la construcción y el recorrido, el criterio theta, las decisiones para posiciones coincidentes, los comandos ejecutados, los resultados medidos y las limitaciones. Incluye los dos PNG de `capturas/`. Los informes locales y las capturas están excluidos de Git por diseño.
+
 ## Qué estudiar
 
 - Octantes, centro y semiancho de la caja del nodo.
