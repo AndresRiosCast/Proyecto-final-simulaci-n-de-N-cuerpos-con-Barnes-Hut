@@ -1,0 +1,6 @@
+__pycache__/
+*.py[cod]
+.pytest_cache/
+informe_local/
+fases/**/capturas/*
+!fases/**/capturas/.gitkeep
