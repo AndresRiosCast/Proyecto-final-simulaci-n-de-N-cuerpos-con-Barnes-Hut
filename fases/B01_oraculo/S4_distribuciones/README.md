@@ -21,6 +21,7 @@ python ../S2_barnes_hut/validar_barnes_hut.py
 python ../S3_leapfrog_barnes_hut/validar_simulacion.py
 python validar_distribuciones.py
 python distribuciones.py --distribucion colision --n 32 --seed 2026
+python generar_evidencias.py
 ```
 
 En Linux/WSL se puede ejecutar `sh pruebas.sh`.
@@ -33,8 +34,9 @@ Los radios mostrados son métricas descriptivas de la semilla fija; no son medic
 
 ## Evidencia e informe local
 
-- `capturas/`: evidencia PNG local, conservada con `.gitkeep`.
-- `informe_local/`: informe editable o PDF local, excluido de Git.
+- `generar_evidencias.py` crea dos PNG legibles para personas a partir de datos reales: una proyección x-y y una comparación de radios medianos. Requiere Matplotlib además de NumPy.
+- `capturas/01_distribuciones_xy.png` y `capturas/02_radios_medianos.png`: evidencia PNG local, excluida de Git.
+- `informe_local/B01-S4_informe.pdf`: informe técnico detallado con metodología, resultados reales, limitaciones y las dos capturas incorporadas; excluido de Git.
 
 ## Qué estudiar
 
