@@ -1,0 +1,10 @@
+# Artefactos de compilación (B04)
+*.exe
+*.obj
+*.pdb
+*.ilk
+bh_omp
+bh_omp_asan
+bh_omp_tsan
+_bench*.txt
+_asan*.txt
