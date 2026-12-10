@@ -1,0 +1,411 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>Barnes-Hut · N cuerpos · Simulación 3D</title>
+<style>
+  :root { --bg:#05060d; --ink:#e8ecff; --muted:#8b93b8; --acc:#5cc8ff; --acc2:#ffb454; }
+  * { box-sizing: border-box; }
+  html, body { margin:0; height:100%; overflow:hidden; background:var(--bg); color:var(--ink);
+    font-family: ui-sans-serif, system-ui, "Segoe UI", Roboto, sans-serif; }
+  #view { position:fixed; inset:0; width:100%; height:100%; display:block; cursor:grab; }
+  #view:active { cursor:grabbing; }
+  .panel { position:fixed; backdrop-filter: blur(10px); background:rgba(14,18,34,.66);
+    border:1px solid rgba(120,140,200,.18); border-radius:14px; box-shadow:0 10px 40px rgba(0,0,0,.5); }
+  #hud { top:16px; left:16px; padding:14px 16px; min-width:210px; }
+  #hud h1 { margin:0 0 2px; font-size:15px; letter-spacing:.3px; font-weight:650; }
+  #hud .sub { color:var(--muted); font-size:11px; margin-bottom:10px; }
+  #hud .row { display:flex; justify-content:space-between; font-size:12px; margin:3px 0; }
+  #hud .row b { color:var(--acc); font-variant-numeric: tabular-nums; }
+  #ctrl { bottom:16px; left:16px; padding:14px 16px; width:340px; max-width:calc(100vw - 32px); }
+  #ctrl label { display:block; font-size:11px; color:var(--muted); margin:9px 0 3px;
+    display:flex; justify-content:space-between; }
+  #ctrl label span { color:var(--ink); font-variant-numeric: tabular-nums; }
+  input[type=range] { width:100%; accent-color:var(--acc); height:18px; }
+  select { width:100%; padding:7px 9px; border-radius:9px; background:#0c1120; color:var(--ink);
+    border:1px solid rgba(120,140,200,.25); font-size:13px; }
+  .btns { display:flex; gap:8px; margin-top:12px; }
+  .btns button { flex:1; padding:9px 0; border-radius:10px; border:1px solid rgba(120,140,200,.25);
+    background:#0c1120; color:var(--ink); font-size:12.5px; font-weight:600; cursor:pointer; transition:.15s; }
+  .btns button:hover { border-color:var(--acc); color:var(--acc); }
+  .btns button.on { background:linear-gradient(180deg,#12324a,#0b2233); border-color:var(--acc); color:var(--acc); }
+  #tip { position:fixed; bottom:16px; right:16px; color:var(--muted); font-size:11px; text-align:right;
+    line-height:1.5; }
+  @media (max-width:560px){ #ctrl{width:calc(100vw - 32px);} #hud{scale:.92; transform-origin:top left;} }
+</style>
+</head>
+<body>
+<canvas id="view"></canvas>
+
+<div id="hud" class="panel">
+  <h1>Barnes-Hut · N cuerpos</h1>
+  <div class="sub">Simulación gravitacional 3D en vivo (G=1, leapfrog)</div>
+  <div class="row"><span>Cuerpos (N)</span><b id="hN">–</b></div>
+  <div class="row"><span>Nodos del árbol</span><b id="hNodes">–</b></div>
+  <div class="row"><span>Interacciones/frame</span><b id="hInt">–</b></div>
+  <div class="row"><span>FPS</span><b id="hFps">–</b></div>
+</div>
+
+<div id="ctrl" class="panel">
+  <label>Escenario</label>
+  <select id="preset">
+    <option value="collision">Colisión de galaxias</option>
+    <option value="spiral">Galaxia espiral</option>
+    <option value="plummer">Cúmulo globular (Plummer)</option>
+    <option value="uniform">Nube uniforme</option>
+    <option value="solar">Sistema estelar</option>
+  </select>
+  <label>Cuerpos <span id="lN">1800</span></label>
+  <input id="sN" type="range" min="300" max="5000" step="100" value="1800" />
+  <label>Theta (precisión) <span id="lT">0.60</span></label>
+  <input id="sT" type="range" min="0" max="1.2" step="0.05" value="0.6" />
+  <label>Velocidad <span id="lS">1.0×</span></label>
+  <input id="sS" type="range" min="0.2" max="2.5" step="0.1" value="1" />
+  <div class="btns">
+    <button id="bPlay" class="on">Pausa</button>
+    <button id="bSpin" class="on">Rotar</button>
+    <button id="bReset">Reiniciar</button>
+  </div>
+</div>
+
+<div id="tip">Arrastra para rotar · rueda para zoom · espacio = pausa<br/>Barnes-Hut: cada cuerpo resuelve s/d &lt; θ</div>
+
+<script>
+"use strict";
+const cv = document.getElementById("view");
+const ctx = cv.getContext("2d", { alpha: false });
+let W = 0, H = 0, DPR = Math.min(window.devicePixelRatio || 1, 2);
+function resize(){
+  W = cv.clientWidth; H = cv.clientHeight;
+  cv.width = Math.floor(W * DPR); cv.height = Math.floor(H * DPR);
+  ctx.setTransform(DPR, 0, 0, DPR, 0, 0);
+}
+window.addEventListener("resize", resize);
+
+// ---------- estado físico ----------
+let N = 0, px, py, pz, vx, vy, vz, mass, ax, ay, az;
+let running = true, spin = true, timeScale = 1.0, theta = 0.6;
+const EPS2 = 0.012 * 0.012;   // suavizado Plummer (epsilon^2)
+let yaw = 0.5, pitch = 0.45, zoom = 1.0;
+
+// ---------- árbol (arreglos planos reusables) ----------
+let ncx, ncy, ncz, nhalf, ncomx, ncomy, ncomz, nmass, nchild, nstart, ncount, leafIdx;
+const LEAF = 8, MAXD = 40;
+const stackBuf = new Int32Array(1 << 18);
+
+function buildTree(){
+  ncx = []; ncy = []; ncz = []; nhalf = [];
+  ncomx = []; ncomy = []; ncomz = []; nmass = [];
+  nchild = []; nstart = []; ncount = []; leafIdx = [];
+  let mnx = Infinity, mny = Infinity, mnz = Infinity, mxx = -Infinity, mxy = -Infinity, mxz = -Infinity;
+  for (let i = 0; i < N; i++){
+    if (px[i] < mnx) mnx = px[i]; if (px[i] > mxx) mxx = px[i];
+    if (py[i] < mny) mny = py[i]; if (py[i] > mxy) mxy = py[i];
+    if (pz[i] < mnz) mnz = pz[i]; if (pz[i] > mxz) mxz = pz[i];
+  }
+  const cx = 0.5 * (mnx + mxx), cy = 0.5 * (mny + mxy), cz = 0.5 * (mnz + mxz);
+  let half = 0.5 * Math.max(mxx - mnx, mxy - mny, mxz - mnz);
+  if (!(half > 0)) half = 1;
+  half *= 1.0000001;
+  const ids = new Int32Array(N);
+  for (let i = 0; i < N; i++) ids[i] = i;
+
+  function node(list, x, y, z, h, depth){
+    const id = ncx.length;
+    ncx.push(x); ncy.push(y); ncz.push(z); nhalf.push(h);
+    let mt = 0, sx = 0, sy = 0, sz = 0;
+    for (let k = 0; k < list.length; k++){
+      const i = list[k], m = mass[i];
+      mt += m; sx += px[i] * m; sy += py[i] * m; sz += pz[i] * m;
+    }
+    ncomx.push(sx / mt); ncomy.push(sy / mt); ncomz.push(sz / mt); nmass.push(mt);
+    const ch = new Int32Array(8); ch.fill(-1); nchild.push(ch);
+    nstart.push(-1); ncount.push(0);
+    if (list.length <= LEAF || depth >= MAXD){
+      nstart[id] = leafIdx.length; ncount[id] = list.length;
+      for (let k = 0; k < list.length; k++) leafIdx.push(list[k]);
+      return id;
+    }
+    const g = [[], [], [], [], [], [], [], []];
+    for (let k = 0; k < list.length; k++){
+      const i = list[k];
+      const o = (px[i] >= x ? 1 : 0) | (py[i] >= y ? 2 : 0) | (pz[i] >= z ? 4 : 0);
+      g[o].push(i);
+    }
+    const hw = h * 0.5;
+    for (let o = 0; o < 8; o++){
+      if (g[o].length){
+        const ox = (o & 1) ? 0.5 : -0.5, oy = (o & 2) ? 0.5 : -0.5, oz = (o & 4) ? 0.5 : -0.5;
+        ch[o] = node(g[o], x + ox * h, y + oy * h, z + oz * h, hw, depth + 1);
+      }
+    }
+    return id;
+  }
+  node(ids, cx, cy, cz, half, 0);
+}
+
+let lastInteractions = 0;
+function forces(){
+  let inter = 0;
+  for (let i = 0; i < N; i++){
+    let axx = 0, ayy = 0, azz = 0;
+    let sp = 1; stackBuf[0] = 0;
+    const xi = px[i], yi = py[i], zi = pz[i];
+    while (sp > 0){
+      const node = stackBuf[--sp];
+      const lc = ncount[node];
+      if (lc){
+        const st = nstart[node];
+        for (let k = 0; k < lc; k++){
+          const j = leafIdx[st + k];
+          if (j === i) continue;
+          const dx = px[j] - xi, dy = py[j] - yi, dz = pz[j] - zi;
+          const r2 = dx * dx + dy * dy + dz * dz + EPS2;
+          const inv = mass[j] / (r2 * Math.sqrt(r2));
+          axx += dx * inv; ayy += dy * inv; azz += dz * inv;
+        }
+        inter += lc;
+        continue;
+      }
+      const dx = ncomx[node] - xi, dy = ncomy[node] - yi, dz = ncomz[node] - zi;
+      const r2 = dx * dx + dy * dy + dz * dz + EPS2;
+      const inside = Math.abs(xi - ncx[node]) <= nhalf[node] &&
+                     Math.abs(yi - ncy[node]) <= nhalf[node] &&
+                     Math.abs(zi - ncz[node]) <= nhalf[node];
+      const sz = 2 * nhalf[node];
+      if (!inside && sz / Math.sqrt(r2) < theta){
+        const inv = nmass[node] / (r2 * Math.sqrt(r2));
+        axx += dx * inv; ayy += dy * inv; azz += dz * inv;
+        inter++;
+      } else {
+        const ch = nchild[node];
+        for (let o = 0; o < 8; o++){ const c = ch[o]; if (c >= 0) stackBuf[sp++] = c; }
+      }
+    }
+    ax[i] = axx; ay[i] = ayy; az[i] = azz;
+  }
+  lastInteractions = inter;
+}
+
+function integrate(dt){
+  // kick-drift-kick (leapfrog) con 2 evaluaciones de fuerza
+  forces();
+  for (let i = 0; i < N; i++){
+    vx[i] += 0.5 * dt * ax[i]; vy[i] += 0.5 * dt * ay[i]; vz[i] += 0.5 * dt * az[i];
+    px[i] += dt * vx[i]; py[i] += dt * vy[i]; pz[i] += dt * vz[i];
+  }
+  buildTree();
+  forces();
+  for (let i = 0; i < N; i++){
+    vx[i] += 0.5 * dt * ax[i]; vy[i] += 0.5 * dt * ay[i]; vz[i] += 0.5 * dt * az[i];
+  }
+}
+
+// ---------- generadores de escenarios ----------
+function rngFactory(seed){ let s = seed >>> 0; return () => { s = (s * 1664525 + 1013904223) >>> 0; return s / 4294967296; }; }
+
+function disco(n, cx, cy, cz, radio, grosor, rnd){
+  const pos = new Float64Array(n * 3), vel = new Float64Array(n * 3), m = new Float64Array(n);
+  const r = new Float64Array(n), ang = new Float64Array(n), z = new Float64Array(n);
+  for (let i = 0; i < n; i++){
+    r[i] = radio * Math.sqrt(rnd() * 0.9998 + 0.0002);
+    ang[i] = rnd() * Math.PI * 2;
+    z[i] = (rnd() * 2 - 1) * grosor;
+  }
+  // masa encerrada -> velocidad circular
+  const idx = Array.from({length:n}, (_, i) => i).sort((a, b) => r[a] - r[b]);
+  const mEach = 1.0 / n; let acc = 0; const vtan = new Float64Array(n);
+  for (const i of idx){ acc += mEach; vtan[i] = Math.sqrt(acc / Math.max(r[i], 1e-4)); }
+  for (let i = 0; i < n; i++){
+    pos[i*3] = cx + r[i]*Math.cos(ang[i]); pos[i*3+1] = cy + r[i]*Math.sin(ang[i]); pos[i*3+2] = cz + z[i];
+    vel[i*3] = -Math.sin(ang[i])*vtan[i]; vel[i*3+1] = Math.cos(ang[i])*vtan[i]; vel[i*3+2] = 0;
+    m[i] = mEach;
+  }
+  idx.length && (m[idx[0]] = 0.16);   // núcleo pesado
+  return { pos, vel, m };
+}
+
+function setBodies(np, nv, nm){
+  N = nm.length;
+  px = np.filter((_,i)=>i%3===0); py = np.filter((_,i)=>i%3===1); pz = np.filter((_,i)=>i%3===2);
+  vx = nv.filter((_,i)=>i%3===0); vy = nv.filter((_,i)=>i%3===1); vz = nv.filter((_,i)=>i%3===2);
+  mass = nm; ax = new Float64Array(N); ay = new Float64Array(N); az = new Float64Array(N);
+}
+
+function loadPreset(name, n){
+  const rnd = rngFactory(12345);
+  let P;
+  if (name === "collision"){
+    const a = disco(Math.floor(n/2), -0.55, 0, 0, 0.42, 0.06, rnd);
+    const b = disco(n - Math.floor(n/2), 0.55, 0, 0, 0.42, 0.06, rnd);
+    P = concat(a, b);
+    for (let i = 0; i < Math.floor(n/2); i++){ P.vel[i*3] += 0.16; P.vel[i*3+1] += 0.05; }
+    for (let i = Math.floor(n/2); i < n; i++){ P.vel[i*3] -= 0.16; P.vel[i*3+1] -= 0.05; }
+  } else if (name === "spiral"){
+    P = disco(n, 0, 0, 0, 0.7, 0.04, rnd);
+    for (let i = 0; i < n; i++){
+      const x = P.pos[i*3], y = P.pos[i*3+1];
+      const r = Math.hypot(x, y), a = Math.atan2(y, x);
+      const arm = 2 * a + 3.2 * Math.log(r + 0.08);           // brazos espirales
+      const wp = 0.35 + 0.5 * Math.cos(arm);
+      P.pos[i*3] *= (0.7 + 0.5 * wp); P.pos[i*3+1] *= (0.7 + 0.5 * wp);
+    }
+  } else if (name === "plummer"){
+    const pos = new Float64Array(n*3), vel = new Float64Array(n*3), m = new Float64Array(n);
+    for (let i = 0; i < n; i++){
+      const u = Math.max(rnd(), 1e-4);
+      const rr = 0.25 / Math.sqrt(Math.pow(u, -2/3) - 1);
+      let dx = rnd()*2-1, dy = rnd()*2-1, dz = rnd()*2-1;
+      const L = Math.hypot(dx, dy, dz) || 1; dx/=L; dy/=L; dz/=L;
+      pos[i*3]=rr*dx; pos[i*3+1]=rr*dy; pos[i*3+2]=rr*dz;
+      vel[i*3]=(rnd()*2-1)*0.25; vel[i*3+1]=(rnd()*2-1)*0.25; vel[i*3+2]=(rnd()*2-1)*0.25;
+      m[i]=1/n;
+    }
+    P = { pos, vel, m };
+  } else if (name === "solar"){
+    const pos = new Float64Array(n*3), vel = new Float64Array(n*3), m = new Float64Array(n);
+    m[0] = 1.0; pos[0]=0;pos[1]=0;pos[2]=0; vel[0]=0;vel[1]=0;vel[2]=0;
+    for (let i = 1; i < n; i++){
+      const r = 0.15 + 0.75 * (i/n);
+      const a = rnd() * Math.PI * 2;
+      pos[i*3]=r*Math.cos(a); pos[i*3+1]=r*Math.sin(a); pos[i*3+2]=(rnd()*2-1)*0.03;
+      const v = Math.sqrt(1.0 / r);
+      vel[i*3]=-Math.sin(a)*v; vel[i*3+1]=Math.cos(a)*v; vel[i*3+2]=0;
+      m[i] = 1e-4 + rnd()*2e-4;
+    }
+    P = { pos, vel, m };
+  } else { // uniform
+    const pos = new Float64Array(n*3), vel = new Float64Array(n*3), m = new Float64Array(n);
+    for (let i = 0; i < n; i++){
+      pos[i*3]=rnd()*1.6-0.8; pos[i*3+1]=rnd()*1.6-0.8; pos[i*3+2]=rnd()*1.6-0.8;
+      vel[i*3]=(rnd()*2-1)*0.05; vel[i*3+1]=(rnd()*2-1)*0.05; vel[i*3+2]=(rnd()*2-1)*0.05;
+      m[i]=1/n;
+    }
+    P = { pos, vel, m };
+  }
+  setBodies(P.pos, P.vel, P.m);
+}
+function concat(a, b){
+  const pos = new Float64Array(a.pos.length + b.pos.length);
+  pos.set(a.pos, 0); pos.set(b.pos, a.pos.length);
+  const vel = new Float64Array(a.vel.length + b.vel.length);
+  vel.set(a.vel, 0); vel.set(b.vel, a.vel.length);
+  const m = new Float64Array(a.m.length + b.m.length);
+  m.set(a.m, 0); m.set(b.m, a.m.length);
+  return { pos, vel, m };
+}
+
+// ---------- render ----------
+const COLORS = (() => {
+  const arr = [];
+  for (let b = 0; b < 20; b++){
+    const t = b / 19;
+    const hue = 205 - 175 * t;                 // azul -> ámbar
+    const lig = 55 + 40 * t;
+    arr.push(`hsla(${hue.toFixed(0)},100%,${lig.toFixed(0)}%,${(0.55 + 0.45*t).toFixed(2)})`);
+  }
+  return arr;
+})();
+
+function project(x, y, z){
+  const cyw = Math.cos(yaw), syw = Math.sin(yaw);
+  let X = x * cyw + z * syw;
+  let Z = -x * syw + z * cyw;
+  const cp = Math.cos(pitch), sp = Math.sin(pitch);
+  let Y = y * cp - Z * sp;
+  let Z2 = y * sp + Z * cp;
+  const dist = 3.2;
+  const f = 1.55 * zoom / (Z2 + dist);
+  return { sx: W * 0.5 + X * f * H, sy: H * 0.5 - Y * f * H, f, depth: Z2 };
+}
+
+function render(){
+  // fondo con estela
+  ctx.globalCompositeOperation = "source-over";
+  ctx.fillStyle = "rgba(5,6,13,0.28)";
+  ctx.fillRect(0, 0, W, H);
+
+  ctx.globalCompositeOperation = "lighter";
+  let maxSpeed = 1e-6;
+  const speeds = new Float64Array(N);
+  for (let i = 0; i < N; i++){
+    const s = Math.hypot(vx[i], vy[i], vz[i]);
+    speeds[i] = s; if (s > maxSpeed) maxSpeed = s;
+  }
+  const pts = [];
+  for (let i = 0; i < N; i++){
+    const p = project(px[i], py[i], pz[i]);
+    if (p.sx < -50 || p.sx > W + 50 || p.sy < -50 || p.sy > H + 50) continue;
+    const b = Math.min(19, (speeds[i] / maxSpeed * 19) | 0);
+    pts.push([p.sx, p.sy, b, mass[i]]);
+  }
+  // ordenar por profundidad no es crítico con 'lighter'
+  for (let k = 0; k < pts.length; k++){
+    const q = pts[k];
+    const size = q[3] > 0.05 ? 2.6 : 1.4;
+    ctx.fillStyle = COLORS[q[2]];
+    ctx.fillRect(q[0] - size*0.5, q[1] - size*0.5, size, size);
+    if (q[3] > 0.05){ // núcleo brillante para cuerpos masivos
+      ctx.fillStyle = COLORS[19];
+      ctx.fillRect(q[0] - 1.5, q[1] - 1.5, 3, 3);
+    }
+  }
+  ctx.globalCompositeOperation = "source-over";
+}
+
+// ---------- bucle ----------
+let last = performance.now(), fpsAcc = 0, fpsN = 0, fpsShown = 0;
+function loop(now){
+  const dtReal = Math.min(now - last, 60); last = now;
+  fpsAcc += dtReal; fpsN++;
+  if (fpsAcc > 400){ fpsShown = Math.round(1000 * fpsN / fpsAcc); fpsAcc = 0; fpsN = 0; }
+
+  if (running){
+    const dt = 0.01 * timeScale;
+    integrate(dt);
+    if (spin) yaw += 0.0018;
+  }
+  render();
+  document.getElementById("hN").textContent = N.toLocaleString();
+  document.getElementById("hNodes").textContent = ncx ? ncx.length.toLocaleString() : "–";
+  document.getElementById("hInt").textContent = lastInteractions.toLocaleString();
+  document.getElementById("hFps").textContent = fpsShown;
+  requestAnimationFrame(loop);
+}
+
+// ---------- controles ----------
+const $ = id => document.getElementById(id);
+function rebuild(){
+  loadPreset($("preset").value, parseInt($("sN").value, 10));
+  buildTree(); yaw = 0.5; pitch = 0.45;
+}
+$("sN").addEventListener("input", e => { $("lN").textContent = e.target.value; });
+$("sN").addEventListener("change", rebuild);
+$("sT").addEventListener("input", e => { theta = parseFloat(e.target.value); $("lT").textContent = theta.toFixed(2); });
+$("sS").addEventListener("input", e => { timeScale = parseFloat(e.target.value); $("lS").textContent = timeScale.toFixed(1) + "×"; });
+$("preset").addEventListener("change", rebuild);
+$("bPlay").addEventListener("click", e => { running = !running; e.target.textContent = running ? "Pausa" : "Seguir"; e.target.classList.toggle("on", running); });
+$("bSpin").addEventListener("click", e => { spin = !spin; e.target.classList.toggle("on", spin); });
+$("bReset").addEventListener("click", rebuild);
+window.addEventListener("keydown", e => { if (e.code === "Space"){ e.preventDefault(); $("bPlay").click(); } if (e.key === "r") rebuild(); });
+
+// arrastrar para rotar / rueda para zoom
+let dragging = false, lx = 0, ly = 0;
+cv.addEventListener("pointerdown", e => { dragging = true; lx = e.clientX; ly = e.clientY; });
+window.addEventListener("pointerup", () => dragging = false);
+window.addEventListener("pointermove", e => {
+  if (!dragging) return;
+  yaw += (e.clientX - lx) * 0.006; pitch += (e.clientY - ly) * 0.006;
+  pitch = Math.max(-1.4, Math.min(1.4, pitch));
+  lx = e.clientX; ly = e.clientY;
+});
+cv.addEventListener("wheel", e => { e.preventDefault(); zoom *= (e.deltaY > 0 ? 0.92 : 1.08); zoom = Math.max(0.4, Math.min(2.5, zoom)); }, { passive: false });
+
+// ---------- arranque ----------
+resize();
+rebuild();
+requestAnimationFrame(loop);
+</script>
+</body>
+</html>
