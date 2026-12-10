@@ -1,0 +1,10 @@
+# Artefactos de Python / numba (B07)
+__pycache__/
+*.pyc
+*.nbc
+*.nbi
+# .cu compilado (Colab): binarios fuera del repo
+bh_cuda
+*.o
+*.ptx
+*.cubin
