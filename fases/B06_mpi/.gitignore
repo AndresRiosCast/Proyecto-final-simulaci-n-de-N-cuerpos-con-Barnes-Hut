@@ -1,0 +1,5 @@
+# Artefactos de compilación (B06)
+bh_mpi
+*.o
+*.exe
+*.txt
