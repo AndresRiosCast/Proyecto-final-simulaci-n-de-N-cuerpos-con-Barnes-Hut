@@ -4,3 +4,14 @@ __pycache__/
 informe_local/
 fases/**/capturas/*
 !fases/**/capturas/.gitkeep
+
+# Artefactos locales (no versionar)
+.playwright-mcp/
+.codex/
+.serena/
+AGENTS.md
+ADP_ACD_V0.pdf
+
+# Salidas de ejecución locales
+salida/
+*.log
