@@ -1,0 +1,9 @@
+# Artefactos de compilación (B05)
+*.exe
+*.obj
+*.pdb
+*.ilk
+bh_threads
+bh_threads_asan
+bh_threads_tsan
+_bench*.txt
