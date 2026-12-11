@@ -2,6 +2,7 @@ __pycache__/
 *.py[cod]
 .pytest_cache/
 informe_local/
+informe_final/
 fases/**/capturas/*
 !fases/**/capturas/.gitkeep
 
